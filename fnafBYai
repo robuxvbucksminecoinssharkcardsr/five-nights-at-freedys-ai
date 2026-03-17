@@ -1,0 +1,440 @@
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.*;
+import java.util.Random;
+
+public class FiveNightsAtFreddys extends JFrame {
+    private GamePanel gamePanel;
+
+    public FiveNightsAtFreddys() {
+        setTitle("Five Nights at Freddy's");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setResizable(false);
+        gamePanel = new GamePanel();
+        add(gamePanel);
+        pack();
+        setLocationRelativeTo(null);
+        setVisible(true);
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new FiveNightsAtFreddys());
+    }
+}
+
+class GamePanel extends JPanel {
+    private static final int WIDTH = 1200;
+    private static final int HEIGHT = 800;
+    private static final int FPS = 60;
+
+    private GameState gameState;
+
+    public GamePanel() {
+        setPreferredSize(new Dimension(WIDTH, HEIGHT));
+        setBackground(new Color(20, 20, 20));
+        gameState = new GameState();
+
+        Timer gameTimer = new Timer(1000 / FPS, e -> {
+            gameState.update();
+            repaint();
+        });
+        gameTimer.start();
+
+        addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                gameState.handleKeyPress(e.getKeyCode());
+            }
+        });
+        setFocusable(true);
+
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                gameState.handleMouseClick(e.getX(), e.getY());
+            }
+        });
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        Graphics2D g2d = (Graphics2D) g;
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        gameState.render(g2d, WIDTH, HEIGHT);
+    }
+}
+
+class GameState {
+    private int night = 1;
+    private int hour = 0;
+    private int power = 100;
+    private int maxPower = 100;
+    private boolean leftDoorClosed = false;
+    private boolean rightDoorClosed = false;
+    private int lifesLeft = 6;
+    private int jumpscareCounter = 0;
+    private boolean gameOver = false;
+    private boolean survived = false;
+    private int cameraView = 0; // 0: main office, 1: left room, 2: dining room, 3: kitchen
+    private Random random = new Random();
+    private Animatronic freddy, bonnie, chica, foxy;
+    private int powerConsumption = 1;
+
+    public GameState() {
+        freddy = new Animatronic("Freddy", new Color(139, 69, 19));
+        bonnie = new Animatronic("Bonnie", new Color(200, 100, 200));
+        chica = new Animatronic("Chica", new Color(255, 200, 0));
+        foxy = new Animatronic("Foxy", new Color(200, 100, 100));
+    }
+
+    public void update() {
+        if (gameOver || survived) return;
+
+        hour++;
+        if (hour >= 600) { // 10 minutes per game hour
+            hour = 0;
+            
+            // Increase difficulty
+            freddy.difficulty += night * 0.5;
+            bonnie.difficulty += night * 0.5;
+            chica.difficulty += night * 0.5;
+            foxy.difficulty += night * 0.5;
+
+            // Check if night is complete
+            if (night >= 5) {
+                survived = true;
+            } else {
+                night++;
+                resetNight();
+            }
+        }
+
+        // Consume power
+        int drainRate = powerConsumption;
+        if (leftDoorClosed) drainRate += 1;
+        if (rightDoorClosed) drainRate += 1;
+
+        power -= drainRate / 10.0;
+        if (power < 0) power = 0;
+
+        // Update animatronics
+        updateAnimatronic(freddy);
+        updateAnimatronic(bonnie);
+        updateAnimatronic(chica);
+        updateAnimatronic(foxy);
+
+        // Check attacks
+        if (checkAttack(freddy) || checkAttack(bonnie) || checkAttack(chica) || checkAttack(foxy)) {
+            jumpscareCounter = 30;
+            lifesLeft--;
+            if (lifesLeft <= 0) {
+                gameOver = true;
+            }
+        }
+
+        if (jumpscareCounter > 0) jumpscareCounter--;
+    }
+
+    private void updateAnimatronic(Animatronic anim) {
+        // Random movement based on difficulty
+        if (random.nextDouble() < anim.difficulty * 0.01) {
+            if (anim.position < 4) {
+                anim.position++;
+            }
+        }
+
+        // Increased aggression at night
+        anim.difficulty = Math.min(100, anim.difficulty + night * 0.05);
+    }
+
+    private boolean checkAttack(Animatronic anim) {
+        // Check if animatronic reaches office
+        if (anim.position >= 3) {
+            // Check if doors are closed
+            if (!leftDoorClosed && !rightDoorClosed) {
+                return true; // Attack!
+            } else if (anim.position >= 4) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void resetNight() {
+        freddy.difficulty = 0;
+        bonnie.difficulty = 0;
+        chica.difficulty = 0;
+        foxy.difficulty = 0;
+        freddy.position = 0;
+        bonnie.position = 0;
+        chica.position = 0;
+        foxy.position = 0;
+        leftDoorClosed = false;
+        rightDoorClosed = false;
+    }
+
+    public void handleKeyPress(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.VK_1:
+                cameraView = 0;
+                break;
+            case KeyEvent.VK_2:
+                cameraView = 1;
+                break;
+            case KeyEvent.VK_3:
+                cameraView = 2;
+                break;
+            case KeyEvent.VK_4:
+                cameraView = 3;
+                break;
+            case KeyEvent.VK_LEFT:
+                leftDoorClosed = !leftDoorClosed;
+                break;
+            case KeyEvent.VK_RIGHT:
+                rightDoorClosed = !rightDoorClosed;
+                break;
+            case KeyEvent.VK_R:
+                if (gameOver || survived) {
+                    resetGame();
+                }
+                break;
+        }
+    }
+
+    public void handleMouseClick(int x, int y) {
+        // Door buttons
+        if (x > 100 && x < 300 && y > 650 && y < 720) {
+            leftDoorClosed = !leftDoorClosed;
+        }
+        if (x > 900 && x < 1100 && y > 650 && y < 720) {
+            rightDoorClosed = !rightDoorClosed;
+        }
+    }
+
+    private void resetGame() {
+        night = 1;
+        hour = 0;
+        power = 100;
+        lifesLeft = 6;
+        gameOver = false;
+        survived = false;
+        jumpscareCounter = 0;
+        resetNight();
+    }
+
+    public void render(Graphics2D g2d, int width, int height) {
+        g2d.setColor(new Color(20, 20, 20));
+        g2d.fillRect(0, 0, width, height);
+
+        if (jumpscareCounter > 0) {
+            renderJumpscare(g2d, width, height);
+            return;
+        }
+
+        renderCamera(g2d, width, height);
+        renderHUD(g2d, width, height);
+    }
+
+    private void renderJumpscare(Graphics2D g2d, int width, int height) {
+        // Black screen flash
+        g2d.setColor(Color.BLACK);
+        g2d.fillRect(0, 0, width, height);
+
+        // Red flash
+        if (jumpscareCounter % 10 < 5) {
+            g2d.setColor(new Color(255, 0, 0, 100));
+            g2d.fillRect(0, 0, width, height);
+        }
+
+        g2d.setColor(Color.RED);
+        g2d.setFont(new Font("Arial", Font.BOLD, 60));
+        String text = "JUMPSCARE!";
+        FontMetrics fm = g2d.getFontMetrics();
+        int x = (width - fm.stringWidth(text)) / 2;
+        int y = height / 2;
+        g2d.drawString(text, x, y);
+    }
+
+    private void renderCamera(Graphics2D g2d, int width, int height) {
+        g2d.setColor(new Color(50, 50, 50));
+        g2d.fillRect(50, 50, width - 100, 550);
+
+        g2d.setColor(Color.GRAY);
+        g2d.setStroke(new BasicStroke(3));
+        g2d.drawRect(50, 50, width - 100, 550);
+
+        g2d.setColor(Color.WHITE);
+        g2d.setFont(new Font("Arial", Font.BOLD, 20));
+
+        String[] cameraNames = {"Office", "Left Room", "Dining Room", "Kitchen"};
+        g2d.drawString("Camera: " + cameraNames[cameraView], 70, 80);
+
+        // Render animatronic positions
+        renderAnimatronicPositions(g2d);
+    }
+
+    private void renderAnimatronicPositions(Graphics2D g2d) {
+        int centerY = 200;
+        int startX = 150;
+        int spacing = 250;
+
+        String[] positions = {"Stage", "Hallway", "Door", "Inside"};
+
+        g2d.setColor(Color.GRAY);
+        g2d.setFont(new Font("Arial", Font.PLAIN, 14));
+        for (int i = 0; i < 4; i++) {
+            g2d.drawString(positions[i], startX + i * spacing - 30, centerY - 30);
+        }
+
+        // Draw animatronics
+        drawAnimatronic(g2d, freddy, startX, centerY);
+        drawAnimatronic(g2d, bonnie, startX, centerY + 80);
+        drawAnimatronic(g2d, chica, startX, centerY + 160);
+        drawAnimatronic(g2d, foxy, startX, centerY + 240);
+    }
+
+    private void drawAnimatronic(Graphics2D g2d, Animatronic anim, int startX, int y) {
+        int x = startX + anim.position * 250;
+
+        g2d.setColor(anim.color);
+        g2d.fillOval(x - 20, y - 20, 40, 40);
+
+        g2d.setColor(Color.BLACK);
+        g2d.setFont(new Font("Arial", Font.BOLD, 10));
+        FontMetrics fm = g2d.getFontMetrics();
+        String name = anim.name.substring(0, 1);
+        int nameX = x - fm.stringWidth(name) / 2;
+        g2d.drawString(name, nameX, y + 5);
+
+        // Draw difficulty bar
+        g2d.setColor(Color.YELLOW);
+        g2d.drawRect(x - 30, y + 25, 60, 10);
+        g2d.setColor(new Color(255, 100, 0));
+        int barWidth = (int) (anim.difficulty * 0.6);
+        g2d.fillRect(x - 30, y + 25, barWidth, 10);
+    }
+
+    private void renderHUD(Graphics2D g2d, int width, int height) {
+        int hudY = 630;
+
+        // Night info
+        g2d.setColor(Color.WHITE);
+        g2d.setFont(new Font("Arial", Font.BOLD, 18));
+        g2d.drawString("NIGHT " + night, 50, hudY);
+
+        // Time
+        int gameHour = 12 + hour / 60;
+        int gameMinute = (hour % 60);
+        String timeStr = String.format("%d:%02d AM", gameHour % 12 == 0 ? 12 : gameHour % 12, gameMinute);
+        g2d.drawString("Time: " + timeStr, 50, hudY + 40);
+
+        // Power
+        drawPowerBar(g2d, 300, hudY - 10);
+
+        // Lives
+        g2d.drawString("Lives: " + lifesLeft, 600, hudY + 40);
+
+        // Door controls
+        drawDoorButton(g2d, 100, 650, "LEFT DOOR", leftDoorClosed);
+        drawDoorButton(g2d, 900, 650, "RIGHT DOOR", rightDoorClosed);
+
+        // Camera tips
+        g2d.setColor(Color.GRAY);
+        g2d.setFont(new Font("Arial", Font.PLAIN, 12));
+        g2d.drawString("Press 1-4 to switch cameras | Arrow Keys: Toggle Doors | R: Restart", 50, height - 30);
+
+        // Game over or survived
+        if (gameOver) {
+            renderGameOver(g2d, width, height);
+        } else if (survived) {
+            renderWin(g2d, width, height);
+        }
+    }
+
+    private void drawPowerBar(Graphics2D g2d, int x, int y) {
+        g2d.setColor(Color.GRAY);
+        g2d.drawRect(x, y, 200, 30);
+
+        float powerPercent = power / maxPower;
+        Color powerColor;
+        if (powerPercent > 0.5) {
+            powerColor = Color.GREEN;
+        } else if (powerPercent > 0.2) {
+            powerColor = Color.YELLOW;
+        } else {
+            powerColor = Color.RED;
+        }
+
+        g2d.setColor(powerColor);
+        g2d.fillRect(x + 2, y + 2, (int) (196 * powerPercent), 26);
+
+        g2d.setColor(Color.WHITE);
+        g2d.setFont(new Font("Arial", Font.BOLD, 14));
+        String powerStr = String.format("Power: %.0f%%", power);
+        g2d.drawString(powerStr, x + 10, y + 22);
+    }
+
+    private void drawDoorButton(Graphics2D g2d, int x, int y, String label, boolean closed) {
+        Color buttonColor = closed ? new Color(255, 0, 0, 150) : new Color(0, 150, 0, 150);
+        g2d.setColor(buttonColor);
+        g2d.fillRect(x, y, 200, 70);
+
+        g2d.setColor(Color.WHITE);
+        g2d.setStroke(new BasicStroke(2));
+        g2d.drawRect(x, y, 200, 70);
+
+        g2d.setFont(new Font("Arial", Font.BOLD, 14));
+        FontMetrics fm = g2d.getFontMetrics();
+        String text = label + "\n" + (closed ? "CLOSED" : "OPEN");
+        g2d.drawString(label, x + 10, y + 25);
+        g2d.drawString(closed ? "CLOSED" : "OPEN", x + 10, y + 50);
+    }
+
+    private void renderGameOver(Graphics2D g2d, int width, int height) {
+        g2d.setColor(new Color(0, 0, 0, 200));
+        g2d.fillRect(0, 0, width, height);
+
+        g2d.setColor(Color.RED);
+        g2d.setFont(new Font("Arial", Font.BOLD, 60));
+        String text = "GAME OVER";
+        FontMetrics fm = g2d.getFontMetrics();
+        int x = (width - fm.stringWidth(text)) / 2;
+        g2d.drawString(text, x, 200);
+
+        g2d.setColor(Color.WHITE);
+        g2d.setFont(new Font("Arial", Font.BOLD, 24));
+        g2d.drawString("You survived " + night + " night(s)", (width - fm.stringWidth("You survived " + night + " night(s)")) / 2, 300);
+        g2d.drawString("Press R to restart", (width - fm.stringWidth("Press R to restart")) / 2, 350);
+    }
+
+    private void renderWin(Graphics2D g2d, int width, int height) {
+        g2d.setColor(new Color(0, 0, 0, 200));
+        g2d.fillRect(0, 0, width, height);
+
+        g2d.setColor(Color.YELLOW);
+        g2d.setFont(new Font("Arial", Font.BOLD, 60));
+        String text = "YOU SURVIVED!";
+        FontMetrics fm = g2d.getFontMetrics();
+        int x = (width - fm.stringWidth(text)) / 2;
+        g2d.drawString(text, x, 200);
+
+        g2d.setColor(Color.WHITE);
+        g2d.setFont(new Font("Arial", Font.BOLD, 24));
+        g2d.drawString("All 5 nights completed!", (width - fm.stringWidth("All 5 nights completed!")) / 2, 300);
+        g2d.drawString("Press R to restart", (width - fm.stringWidth("Press R to restart")) / 2, 350);
+    }
+}
+
+class Animatronic {
+    String name;
+    Color color;
+    int position = 0; // 0: stage, 1: hallway, 2: door, 3: inside, 4: office
+    double difficulty = 0;
+
+    public Animatronic(String name, Color color) {
+        this.name = name;
+        this.color = color;
+    }
+}
